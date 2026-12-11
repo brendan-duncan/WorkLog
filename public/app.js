@@ -18,8 +18,16 @@ function linkify(text, hl) {
   return s;
 }
 
-const branchChip = (repo, name) => name
-  ? `<span class="chip branch" data-branch="${esc(name)}" data-repo="${esc(repo || '')}" title="${esc(name)}">${esc(repoLabel(repo) + name)}</span>` : '';
+const branchChip = (repo, name, machine = '') => name
+  ? `<span class="chip branch" data-branch="${esc(name)}" data-repo="${esc(repo || '')}" data-machine="${esc(machine)}" title="${esc(name)}">${esc(repoLabel(repo) + name)}</span>` : '';
+
+// Computer labels, shown once more than one computer shares the sync folder.
+const multi = () => (STATE.machines || []).length > 1;
+const machineName = id => (STATE.machines || []).find(m => m.id === id)?.name || 'another computer';
+const isHere = id => !id || id === STATE.machine?.id;
+const machineChip = (id, { always = false } = {}) => multi() && (always || !isHere(id))
+  ? `<span class="chip machine" title="Computer">${esc(machineName(id))}</span>` : '';
+let branchMachine = null; // which computer's copy the branch page shows
 
 // ---------- composer ----------
 let kind = 'note';
@@ -132,7 +140,7 @@ function noteEl(n, hl) {
       <div class="body">${linkify(n.body, hl)}</div>
       <div class="meta">
         ${n.kind !== 'note' ? `<span class="chip kind-${n.kind}">${n.kind}</span>` : ''}
-        ${branchChip(n.repo, n.branch)}
+        ${branchChip(n.repo, n.branch)} ${machineChip(n.machine, { always: true })}
         <span class="actions"></span>
       </div>
     </div></div>`);
@@ -190,6 +198,7 @@ function section(title, items, rowFn, { empty = null, collapsed = false } = {}) 
 
 // Where the branch lives: never pushed, remote deleted, unpushed commits.
 function remoteChip(b) {
+  if (!isHere(b.machine)) return machineChip(b.machine) + (b.exists_locally ? '' : ' <span class="chip">deleted there</span>');
   if (!b.exists_locally) return '<span class="chip">deleted locally</span>';
   if (b.track === '[gone]') return '<span class="chip" title="The remote branch was deleted">remote deleted</span>';
   if (!b.upstream && !b.remote_ref) return '<span class="chip warn" title="Never pushed: only on this computer">local only</span>';
@@ -205,7 +214,7 @@ function branchRow(b, { review = false } = {}) {
   const why = review && b.review ? `<div class="sub"><span class="chip ${{ safe: 'good', check: 'warn', local: 'bad' }[b.review.group] || ''}">${esc(b.review.label)}</span> ${esc(b.review.reason)}</div>` : '';
   const el = h(`<div class="row">
     <div class="main">
-      <div class="title">${branchChip(b.repo, b.name)} ${review ? '' : remoteChip(b)} ${b.archived ? '<span class="chip">archived</span>' : ''}</div>
+      <div class="title">${branchChip(b.repo, b.name, b.machine)} ${review ? '' : remoteChip(b)} ${b.archived ? '<span class="chip">archived</span>' : ''}</div>
       ${why}
       ${b.summary ? `<div class="sub summary">${esc(b.summary)}</div>` : ''}
       <div class="sub">${prs || (review ? '' : '<span class="chip warn">no PR</span>')}${prs || !review ? ' · ' : ''}last commit ${ago(b.last_commit)}${b.note_count ? ` · ${b.note_count} notes, last ${ago(b.last_note)}` : ''} · <span title="last commit message">${esc(b.last_subject || '')}</span></div>
@@ -303,14 +312,15 @@ async function viewReview() {
   $('.seg', bar).onclick = e => { const b = e.target.closest('button'); if (b) { branchFilter.show = b.dataset.s; viewBranches(); } };
   view.append(bar);
   for (const repo of r.repos) {
-    if (r.repos.length > 1) view.append(h(`<h2>${esc(repo.name)} <span class="count">${esc(repo.path)}</span></h2>`));
+    if (r.repos.length > 1) view.append(h(`<h1 class="machine-head">${esc(repo.machine || '')}${repo.peer ? '' : ' (this computer)'} · ${esc(repo.name)}
+      <span class="count">${esc(repo.path || (repo.peer ? 'as reviewed on that computer' : ''))}</span></h1>`));
     for (const g of repo.groups) {
       view.append(h(`<h2>${esc(g.title)} <span class="count">(${g.branches.length})</span></h2>`));
       if (g.hint) view.append(h(`<div class="muted" style="margin:-4px 0 8px">${esc(g.hint)}</div>`));
       const list = h('<div class="list"></div>');
       for (const b of g.branches) list.append(branchRow(b, { review: true }));
       view.append(list);
-      if (g.id === 'safe') {
+      if (g.id === 'safe' && !repo.peer) {
         const cmd = `git -C ${repo.path} branch -D ${g.branches.map(b => b.name).join(' ')}`;
         const box = h(`<div class="cmd"><code></code></div>`);
         $('code', box).textContent = cmd;
@@ -327,14 +337,22 @@ async function viewBranches() {
   view.innerHTML = '';
   const bar = h(`<div class="toolbar"><input type="search" placeholder="filter branches…" style="width:300px">
     <div class="seg"><button data-s="active">Active</button><button data-s="all">All</button><button data-s="archived">Archived</button><button data-s="review">Review</button></div>
+    <select class="mf" title="Computer"></select>
     <span class="muted">Sorted by most recent commit or note.</span></div>`);
   view.append(bar);
+  const mf = $('.mf', bar);
+  if (multi()) {
+    mf.innerHTML = '<option value="">All computers</option>' + STATE.machines.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.self ? ' (this one)' : ''}</option>`).join('');
+    mf.value = branchFilter.machine || '';
+    mf.onchange = () => { branchFilter.machine = mf.value; paint(); };
+  } else mf.remove();
   const list = h('<div class="list"></div>'); view.append(list);
   const inp = $('input', bar); inp.value = branchFilter.q;
   const paint = () => {
     for (const b of $('.seg', bar).children) b.classList.toggle('on', b.dataset.s === branchFilter.show);
     const parts = branchFilter.q.toLowerCase().split(/\s+/).filter(Boolean);
     const rows = all.filter(b => parts.every(p => b.name.toLowerCase().includes(p)))
+      .filter(b => !branchFilter.machine || b.machine === branchFilter.machine)
       .filter(b => branchFilter.show === 'all' || (branchFilter.show === 'archived' ? b.archived : !b.archived && (b.exists_locally || b.note_count)));
     list.innerHTML = '';
     if (!rows.length) list.append(h('<div class="empty">No branches.</div>'));
@@ -347,11 +365,12 @@ async function viewBranches() {
 }
 
 async function viewBranch(repo, name) {
-  const d = await api(`/api/branch?repo=${encodeURIComponent(repo)}&name=${encodeURIComponent(name)}`);
+  const d = await api(`/api/branch?repo=${encodeURIComponent(repo)}&name=${encodeURIComponent(name)}${branchMachine ? '&machine=' + encodeURIComponent(branchMachine) : ''}`);
   view.innerHTML = '';
   const b = d.branch;
   const head = h(`<div><div class="detail-head"><a href="#branches">← branches</a><h3>${esc(repoLabel(repo) + name)}</h3>
-    ${b.exists_locally === 0 ? '<span class="chip">deleted locally</span>' : ''}</div>
+    ${b.machine ? remoteChip(b) : ''}
+    ${multi() && d.machines.length ? `<span class="muted">on ${d.machines.map(m => `<a href="#" data-m="${esc(m)}" class="${m === b.machine ? 'on' : ''}">${esc(machineName(m))}</a>`).join(', ')}</span>` : ''}</div>
     <div class="muted">${b.last_commit ? `Last commit ${ago(b.last_commit)}: ${esc(b.last_subject || '')}` : ''}</div></div>`);
   const add = btn('+ note on this branch', () => { noteBranch.value = { repo, name }; localStorage.setItem('wl.branch', JSON.stringify(noteBranch.value)); $('#note-body').focus(); });
   head.append(add);
@@ -464,6 +483,9 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button')
 
 document.addEventListener('click', e => {
   const c = e.target.closest('.chip.branch');
+  if (c) branchMachine = c.dataset.machine || null;
+  const m = e.target.closest('.detail-head [data-m]');
+  if (m) { e.preventDefault(); branchMachine = m.dataset.m; route(); return; }
   if (c) location.hash = `branch/${encodeURIComponent(c.dataset.repo || STATE.repos[0]?.name || '')}/${c.dataset.branch}`;
 });
 
@@ -483,6 +505,8 @@ document.addEventListener('keydown', e => {
 async function refreshState() {
   STATE = await api('/api/state');
   ctx.repos = STATE.repos;
+  $('#sync-status').title = [`This computer: ${STATE.machine?.name}`, STATE.sync?.dir ? `Sync folder: ${STATE.sync.dir}${STATE.sync.last ? ' (synced ' + ago(STATE.sync.last) + ')' : ''}` : 'No sync folder (⚙ Setup → Sync)', STATE.sync?.error ? 'Sync error: ' + STATE.sync.error : ''].filter(Boolean).join('\n');
+  $('#sync-status').classList.toggle('err', !!STATE.sync?.error);
   $('#sync-status').textContent = STATE.syncing ? 'syncing…' : STATE.lastSync ? `synced ${ago(STATE.lastSync)}` : 'not synced yet';
 }
 $('#sync-btn').addEventListener('click', async () => {

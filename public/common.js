@@ -49,7 +49,9 @@ export function combo(host, { value = null, placeholder = 'pick a branch (type t
     const q = input.value.trim().toLowerCase();
     const filtered = (cur && input.value === (cur.label || repoLabel(cur.repo) + cur.name)) ? '' : q;
     const parts = filtered.split(/\s+/).filter(Boolean);
+    const seen = new Set();
     const items = [...extra, ...ctx.branches.filter(b => !b.archived || b.note_count)
+      .filter(b => { const k = b.repo + '\0' + b.name; if (seen.has(k)) return false; seen.add(k); return true; })
       .map(b => ({ repo: b.repo, name: b.name, date: b.activity, notes: b.note_count, gone: !b.exists_locally }))];
     opts = items.filter(o => parts.every(p => (o.label || o.name).toLowerCase().includes(p))).slice(0, 80);
     active = Math.min(active, Math.max(0, opts.length - 1));

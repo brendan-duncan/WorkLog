@@ -10,11 +10,20 @@ const { readFileSync } = await import('node:fs');
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 
 const day = iso => iso ? iso.slice(0, 10) : '?';
+// Computer labels (only meaningful once more than one computer syncs).
+const names = () => new Map(S.machinesList().map(m => [m.id, m.name]));
+const on = id => { const n = names(); return n.size > 1 && id ? ` (${n.get(id) || 'another computer'})` : ''; };
+// Pick up other computers' changes from the sync folder, at most once a minute (the app may not be running).
+let lastFolderSync = 0;
+async function fresh() {
+  await fresh();
+  if (S.cfg.sync?.dir && Date.now() - lastFolderSync > 60000) { lastFolderSync = Date.now(); S.syncFolder(); }
+}
 const prLine = p => `#${p.number} ${p.title} — ${p.state}${p.merged_at ? ' ' + day(p.merged_at) : ''}${p.author ? ` by ${p.author}` : ''}${p.head_ref ? ` (branch ${p.head_ref})` : ''} ${p.url || ''}`;
-const noteLine = n => `- ${day(n.created_at)} [${n.kind}]${n.branch ? ` on ${n.branch}` : ''}: ${n.body.replace(/\n/g, '\n    ')}`;
+const noteLine = n => `- ${day(n.created_at)} [${n.kind}]${n.branch ? ` on ${n.branch}` : ''}${on(n.machine)}: ${n.body.replace(/\n/g, '\n    ')}`;
 const jiraLine = j => `- ${j.key} ${j.summary} — ${j.status}${j.resolved_at ? ' (resolved ' + day(j.resolved_at) + ')' : ''} ${j.url || ''}`;
 const branchLine = b => {
-  const lines = [`- ${b.name}${b.exists_locally ? '' : ' (deleted locally)'}: ${b.summary || 'not analyzed'}; last commit ${day(b.last_commit)}${b.prs?.length ? '; PRs ' + b.prs.map(p => `#${p.number} ${p.state}`).join(', ') : ''}`];
+  const lines = [`- ${b.name}${on(b.machine)}${b.exists_locally ? '' : ' (deleted)'}: ${b.summary || 'not analyzed'}; last commit ${day(b.last_commit)}${b.prs?.length ? '; PRs ' + b.prs.map(p => `#${p.number} ${p.state}`).join(', ') : ''}`];
   if (b.match?.subjects) lines.push(`    commits: ${b.match.subjects.replace(/\n/g, ' · ')}`);
   if (b.match?.paths) lines.push(`    files: ${b.match.paths}`);
   return lines.join('\n');
@@ -44,7 +53,7 @@ const TOOLS = [
       required: ['query'],
     },
     async run({ query, search_code = true, since }) {
-      await S.refreshBranches(); await S.analyzeBranches();
+      await fresh();
       const r = await S.where(query, { code: search_code, since });
       return join([
         section('Notes', r.notes, noteLine),
@@ -90,17 +99,18 @@ const TOOLS = [
       },
     },
     async run({ query, branch, kind, since, limit = 50 }) {
+      await fresh();
       const notes = S.notesQuery({ q: query, branch, kind, since, limit });
       return section('Notes', notes, noteLine) || 'No notes found.';
     },
   },
   {
     name: 'review_branches',
-    description: 'Review every local git branch: which are safe to delete (merged, or nothing of their own), which to check, which were never pushed, '
+    description: 'Review every local git branch (on this computer and, if they sync, the user\'s other computers): which are safe to delete (merged, or nothing of their own), which to check, which were never pushed, '
       + 'and which are in progress, each with a summary of what it changes and its PRs. Includes a git command to delete the safe ones '
       + '(never run it without the user asking).',
     inputSchema: { type: 'object', properties: {} },
-    async run() { return S.reviewText(await S.reviewBranches()); },
+    async run() { await fresh(); return S.reviewText(await S.reviewBranches()); },
   },
   {
     name: 'branch_details',
@@ -111,7 +121,7 @@ const TOOLS = [
       required: ['branch'],
     },
     async run({ branch, repo }) {
-      await S.refreshBranches(); await S.analyzeBranches();
+      await fresh();
       const d = S.branchDetail(repo || S.cfg.repos[0]?.name, branch);
       const a = d.analysis;
       return join([
@@ -129,10 +139,10 @@ const TOOLS = [
     description: 'What the user did recently (for standups and summaries): notes, branches with commits, and PRs/Jira updated in the last N days.',
     inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'Default 7.' } } },
     async run({ days = 7 }) {
-      await S.refreshBranches();
+      await fresh();
       const since = new Date(Date.now() - days * 864e5).toISOString();
       const notes = S.notesQuery({ since, limit: 500 }).reverse();
-      const branches = S.branchList().filter(b => b.last_commit >= since);
+      const branches = S.allBranches().filter(b => b.last_commit >= since);
       const prs = S.db.prepare(`SELECT * FROM prs WHERE (is_mine = 1 OR involved = 1) AND updated_at >= ? ORDER BY updated_at DESC`).all(since);
       const jira = S.db.prepare(`SELECT * FROM jira WHERE assigned = 1 AND updated_at >= ? ORDER BY updated_at DESC`).all(since);
       return join([section('Notes', notes, noteLine), section('Branches with commits', branches, branchLine),
@@ -157,6 +167,7 @@ const TOOLS = [
       const cur = currentBranchFor(repo);
       const br = branch === undefined ? (cur.branch && cur.branch !== 'HEAD' ? cur.branch : null) : branch || null;
       const id = insertNote(S.db, { body: text.trim(), kind, repo: br ? (repo || cur.repo) : null, branch: br });
+      if (S.cfg.sync?.dir) S.syncFolder({ exportOnly: true });
       return `Saved note #${id}${br ? ` on ${br}` : ''}.`;
     },
   },

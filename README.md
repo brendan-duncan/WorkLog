@@ -72,9 +72,31 @@ branch tip, so only new or changed branches cost anything. Branches merged with 
 Notes are tagged with whichever local branch you pick (the quick-note box and `wl` default to the one checked out).
 Deleting a branch doesn't delete its notes or its summary: "where did I work on X" keeps finding it.
 
-**On another computer:** install, run the setup wizard and add your repo. The first sync reviews that machine's branches
-(about 10 s for 30 branches); the Attention tab then links to the review. Each computer has its own `~/.worklog` database,
-so notes aren't shared between machines.
+## Several computers
+
+WorkLog can share your notes and branches between computers through a folder your cloud drive already syncs
+(Google Drive, OneDrive, Dropbox, iCloud Drive, a network share). There's no server or account to set up.
+
+1. On each computer: **⚙ Setup → Sync**, pick the same folder (the wizard lists the cloud folders it finds), and name the computer.
+2. That's it. Each computer syncs every minute, and right after you write or edit a note.
+
+What you get:
+
+- **Notes from every computer**, each labelled with the computer it was written on. Edits and deletes sync too (newest edit wins).
+- **Every computer's branches**, labelled with their computer, with their change summaries and review verdicts.
+  The Branches tab can filter by computer, and Review shows each computer's cleanup list.
+- Search, "where did I work on X" and the MCP tools cover all of them.
+
+How it works: `<folder>/machines/<computer id>/` holds `machine.json`, `notes.json` and `branches.json`. Each computer writes
+only its own folder and reads the others, so the cloud drive never has two computers editing one file.
+GitHub and Jira aren't synced through the folder: each computer fetches them with its own credentials, and tokens never leave the machine.
+The computer id is tied to the hardware, so copying `~/.worklog` to a new machine gives it a new identity instead of a clash.
+
+Set it by hand with `"sync": { "dir": "~/Library/CloudStorage/GoogleDrive-…/My Drive/WorkLog" }` and `"machineName": "Work laptop"`.
+Use a drive your company allows for work notes.
+
+New computer, step by step: install, run the setup wizard (credentials, repo, sync folder). The first sync reviews that machine's
+branches (about 10 s for 30 branches) and pulls in everything from your other computers.
 
 ## Ask Claude (MCP)
 

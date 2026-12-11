@@ -10,7 +10,7 @@ async function post(path, body) {
 const getJSON = p => fetch(p).then(r => r.json());
 
 const dlg = $('#setup');
-const STEPS = ['welcome', 'github', 'jira', 'repos', 'done'];
+const STEPS = ['welcome', 'github', 'jira', 'repos', 'sync', 'done'];
 let info, step = 0, repos = [];
 
 const skipped = k => localStorage.getItem('wl.skip.' + k) === '1';
@@ -97,11 +97,32 @@ async function render() {
     paintRepos();
   }
 
+  if (name === 'sync') {
+    const sug = info.sync.suggestions;
+    frame('Sync between your computers', `
+      <p>To see the same notes and branches on every computer you work on, pick a folder that your cloud drive syncs
+        (Google Drive, OneDrive, Dropbox, iCloud Drive…). Use the same folder on each computer.</p>
+      <p class="muted">Each computer writes only its own subfolder, so they never overwrite each other. What's shared: your notes,
+        and each computer's local branches with their change summaries. Tokens and settings stay on each computer.
+        Use a drive your company allows for work data.</p>
+      <label for="sync-dir">Sync folder</label>
+      <div class="row-inline"><input id="sync-dir" type="text" placeholder="leave empty to keep this computer separate" spellcheck="false" value="${esc(info.sync.dir)}">
+        <button data-a="test">Check</button></div>
+      ${sug.length ? `<div class="muted" style="margin-top:6px">Found on this computer: ${sug.map((x, i) => `<a href="#" data-sug="${i}">${esc(x.label)}</a>`).join(' · ')}</div>` : ''}
+      <div id="sync-status" class="status"></div>
+      <label for="machine-name" style="margin-top:14px">This computer's name</label>
+      <input id="machine-name" type="text" value="${esc(info.machine.name)}" placeholder="e.g. Work laptop">
+      <div class="muted">Shown on notes and branches from this computer.</div>`,
+      `<button class="left" data-a="back">Back</button><button data-a="skip">Skip</button><button class="primary" data-a="save">Save & continue</button>`);
+    dlg.querySelectorAll('[data-sug]').forEach(a => a.onclick = e => { e.preventDefault(); $('#sync-dir').value = sug[+a.dataset.sug].path; act('test'); });
+  }
+
   if (name === 'done') {
     const lines = [
       ghReady() ? `✓ GitHub connected${info.github.login ? ` as ${esc(info.github.login)}` : ''}` : '— GitHub skipped (PR tracking is off)',
       jiraReady() ? `✓ Jira connected as ${esc(info.jira.email)}` : '— Jira skipped (ticket tracking is off)',
       `✓ Tracking ${repos.length} repo${repos.length === 1 ? '' : 's'}: ${repos.map(r => esc(r.name)).join(', ')}`,
+      info.sync.dir ? `✓ Syncing as <b>${esc(info.machine.name)}</b> through ${esc(info.sync.dir)}` : '— Not syncing with other computers',
     ];
     frame('You\'re all set', `<p>${lines.join('<br>')}</p>
       <p class="muted">A sync has started in the background. It may take a minute the first time.</p>
@@ -195,6 +216,8 @@ async function act(a) {
     } catch (e) { status(st, 'err', e.message); }
   }
 
+  if (name === 'sync' && (a === 'test' || a === 'save')) return actSync(a);
+
   if (name === 'repos' && a === 'save') {
     const clean = repos.filter(r => r.path.trim());
     if (!clean.length) { alert('Add at least one repo, or remove empty rows.'); return; }
@@ -208,6 +231,22 @@ async function act(a) {
     info = await getJSON('/api/setup');
     step++; return render();
   }
+}
+
+async function actSync(a) {
+  const dir = $('#sync-dir').value.trim(), st = $('#sync-status');
+  if (dir) {
+    status(st, 'info', 'Checking…');
+    const c = await post('/api/setup/check-sync', { dir });
+    if (!c.ok) return status(st, 'err', c.error), false;
+    status(st, 'ok', c.machines ? `✓ Writable. ${c.machines} computer${c.machines === 1 ? '' : 's'} already syncing here.` : '✓ Writable. This will be the first computer here.');
+  } else status(st, 'info', '');
+  if (a !== 'save') return true;
+  try {
+    await post('/api/setup/save', { sync: { dir }, machineName: $('#machine-name').value.trim() });
+    info = await getJSON('/api/setup');
+    step++; render();
+  } catch (e) { status(st, 'err', e.message); }
 }
 
 dlg.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { e.preventDefault(); act(b.dataset.a); } });
