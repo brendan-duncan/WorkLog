@@ -105,7 +105,7 @@ WorkLog can share your notes and branches between computers through a folder you
 
 1. On each computer, the setup wizard asks **Where should WorkLog keep your data?** Choose **Sync between my computers**,
    pick the same folder on each (the wizard lists the cloud drives it finds, has a Browse button, and tells you which
-   computers are already using a folder), and name the computer. Change it any time with **⚙ Setup**.
+   computers are already using a folder), and name the computer. Change it any time in **⚙ Settings**, which also shows the current folder, when it last synced, and the other computers using it.
 2. That's it. Each computer syncs every minute, and right after you write or edit a note.
 
 What you get:
@@ -165,7 +165,7 @@ The first time you open the app, or whenever a credential is missing, a setup wi
 3. **Repos**: the git checkouts whose branches to track (default `~/src/unity`), each checked as you go.
 
 Credentials are verified before they're saved to `~/.worklog/config.json`, which only you can read.
-Changes take effect immediately, with no restart. Reopen the wizard any time with **⚙ Setup**.
+Changes take effect immediately, with no restart. Everything the wizard asks can be changed later in **⚙ Settings** (shared folder, GitHub, Jira, repos, sync interval, quick-note hotkey), which also has a button to rerun the wizard.
 Skipped steps stop the wizard from popping up, and the Attention tab shows an "Open setup" button instead.
 
 You can also edit the config by hand, or set `GITHUB_TOKEN`, `JIRA_EMAIL`, and `JIRA_TOKEN` env vars (these take precedence).

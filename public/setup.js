@@ -40,7 +40,7 @@ async function render() {
         <li><b>Repos</b>: which git checkouts to track branches from</li>
       </ol>
       <p class="muted">Tokens are stored only on this computer, in <code>${esc(info.configPath)}</code>, and only you can read the file.
-        You can skip any step and come back later with the ⚙ Setup button.</p>`,
+        You can skip any step and come back later with the ⚙ Settings button.</p>`,
       `<button class="left" data-a="close">Not now</button><button class="primary" data-a="next">Get started</button>`);
   }
 
@@ -269,7 +269,7 @@ function renderData() {
       <label for="machine-name">This computer's name</label>
       <input id="machine-name" type="text" value="${esc(info.machine.name)}" placeholder="e.g. Work laptop">
       <div class="muted">Shown on notes and branches from this computer.</div>`
-    : `<p class="muted">You can turn on syncing later from ⚙ Setup. Notes you write before then will be synced too.</p>`}`,
+    : `<p class="muted">You can turn on syncing later from ⚙ Settings. Notes you write before then will be synced too.</p>`}`,
     `${onlyData ? '<button class="left" data-a="close">Not now</button>' : '<button class="left" data-a="back">Back</button>'}<button class="primary" data-a="save">${shared ? 'Use this folder' : 'Continue'}</button>`);
   dlg.querySelectorAll('input[name=dm]').forEach(r => r.onchange = () => { dataMode = r.value; renderData(); });
   dlg.querySelectorAll('[data-sug]').forEach(a => a.onclick = e => { e.preventDefault(); $('#sync-dir').value = sug[+a.dataset.sug].path; actData('test'); });
@@ -329,9 +329,9 @@ export async function openSetup({ auto = false } = {}) {
   render();
   if (!dlg.open) dlg.showModal();
 }
-window.openSetup = openSetup;
 
-$('#setup-btn').addEventListener('click', () => { setSkipped('wizard', false); openSetup(); });
+$('#setup-btn').addEventListener('click', () => { location.hash = 'settings'; });
+window.openSetup = () => { setSkipped('wizard', false); openSetup(); };
 
 // Auto-open when credentials are missing and the user hasn't chosen to skip them.
 (async () => {

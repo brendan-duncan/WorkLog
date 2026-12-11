@@ -185,6 +185,13 @@ function main() {
   ipcMain.handle('app:update-state', () => ({ ...update, current: app.getVersion() }));
   ipcMain.on('app:update-install', () => installUpdate());
 
+  ipcMain.handle('app:show-folder', async (e, dir) => {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir)) return 'Not a full path';
+    return shell.openPath(dir); // '' on success, an error message otherwise
+  });
+  // Settings changed the hotkey: register it now. Returns whether it worked.
+  ipcMain.handle('app:set-hotkey', (e, accel) => { registerHotkey(typeof accel === 'string' ? accel : '', { quiet: true }); return { ok: !accel || hotkey === accel, hotkey, pretty: prettyAccel(hotkey) }; });
+
   ipcMain.on('quick:hide', () => hideQuick());
   ipcMain.on('quick:resize', (e, height) => {
     if (!quickWin) return;
@@ -194,13 +201,13 @@ function main() {
   });
 
   // ---------- hotkey ----------
-  function registerHotkey(accel) {
+  function registerHotkey(accel, { quiet = false } = {}) {
     if (hotkey) globalShortcut.unregister(hotkey);
     hotkey = null;
     try {
       if (accel && globalShortcut.register(accel, toggleQuick)) hotkey = accel;
     } catch { /* invalid accelerator string */ }
-    if (accel && !hotkey) {
+    if (accel && !hotkey && !quiet) {
       dialog.showMessageBox({
         type: 'warning', message: `Couldn't register the quick-note hotkey ${prettyAccel(accel)}`,
         detail: 'Another app is probably using it. Change "hotkey" in ~/.worklog/config.json and restart WorkLog. '

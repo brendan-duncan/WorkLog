@@ -1,4 +1,5 @@
 import { $, esc, h, api, post, ago, dayLabel, timeOf, ctx, repoLabel, loadBranches, combo } from './common.js';
+import { viewSettings } from './settings.js';
 
 let STATE = { github: {}, jira: {}, repos: [] };
 
@@ -473,6 +474,7 @@ async function route() {
     else if (tab === 'prs') await viewPRs();
     else if (tab === 'jira') await viewJira();
     else if (tab === 'search') await viewSearch(rest.join('/'));
+    else if (tab === 'settings') await viewSettings(view, { onSaved: () => refreshState() });
     else await viewAttention();
   } catch (e) {
     view.innerHTML = ''; view.append(h(`<div class="hint">Error: ${esc(e.message)}</div>`));
@@ -505,7 +507,7 @@ document.addEventListener('keydown', e => {
 async function refreshState() {
   STATE = await api('/api/state');
   ctx.repos = STATE.repos;
-  $('#sync-status').title = [`This computer: ${STATE.machine?.name}`, STATE.sync?.dir ? `Sync folder: ${STATE.sync.dir}${STATE.sync.last ? ' (synced ' + ago(STATE.sync.last) + ')' : ''}` : 'Not syncing with other computers (⚙ Setup)', STATE.sync?.error ? 'Sync error: ' + STATE.sync.error : ''].filter(Boolean).join('\n');
+  $('#sync-status').title = [`This computer: ${STATE.machine?.name}`, STATE.sync?.dir ? `Sync folder: ${STATE.sync.dir}${STATE.sync.last ? ' (synced ' + ago(STATE.sync.last) + ')' : ''}` : 'Not syncing with other computers (⚙ Settings)', STATE.sync?.error ? 'Sync error: ' + STATE.sync.error : ''].filter(Boolean).join('\n');
   $('#sync-status').classList.toggle('err', !!STATE.sync?.error);
   $('#sync-status').textContent = STATE.syncing ? 'syncing…' : STATE.lastSync ? `synced ${ago(STATE.lastSync)}` : 'not synced yet';
 }
