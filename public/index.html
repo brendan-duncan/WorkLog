@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WorkLog</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>WorkLog</h1>
+    <input id="search" type="search" placeholder="Search everything…  ( / )" autocomplete="off">
+    <span id="sync-status" class="muted"></span>
+    <button id="sync-btn" title="Sync GitHub + Jira now">⟳ Sync</button>
+    <button id="setup-btn" title="Set up GitHub, Jira and repos">⚙ Setup</button>
+  </header>
+
+  <section id="composer">
+    <textarea id="note-body" rows="3" placeholder="What are you working on? Who did you talk to?  (n to focus, ⌘/Ctrl+Enter to save)"></textarea>
+    <div class="composer-bar">
+      <div id="kind-picker" class="seg">
+        <button data-kind="note" class="on">Note</button>
+        <button data-kind="conversation">Conversation</button>
+        <button data-kind="decision">Decision</button>
+        <button data-kind="todo">Todo</button>
+      </div>
+      <div class="branch-field">
+        <span class="muted">branch</span>
+        <div id="note-branch"></div>
+      </div>
+      <button id="save-note" class="primary">Save</button>
+    </div>
+  </section>
+
+  <nav id="tabs">
+    <button data-tab="attention" class="on">Attention <span id="att-count" class="badge"></span></button>
+    <button data-tab="log">Log</button>
+    <button data-tab="branches">Branches</button>
+    <button data-tab="prs">PRs</button>
+    <button data-tab="jira">Jira</button>
+  </nav>
+
+  <main id="view"></main>
+
+  <dialog id="setup"></dialog>
+
+  <script src="/app.js" type="module"></script>
+  <script src="/setup.js" type="module"></script>
+</body>
+</html>

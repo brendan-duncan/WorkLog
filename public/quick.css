@@ -1,0 +1,15 @@
+/* Quick-note popup (desktop app). The window resizes itself to fit #quick. */
+html.quick, html.quick body { background: var(--panel); overflow: hidden; }
+#quick { padding: 12px 14px 10px; -webkit-app-region: drag; }
+#quick textarea, #quick button, #quick input, #quick .menu { -webkit-app-region: no-drag; }
+#quick textarea { resize: none; font-size: 15px; border-color: var(--accent); outline: none; min-height: 72px; }
+.q-bar { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; }
+.q-bar .seg button { font-size: 12px; padding: 3px 9px; }
+#q-branch { flex: 1; min-width: 0; }
+/* In the small window the branch list pushes the window taller instead of overflowing it. */
+#quick .combo .clear { top: 16px; }
+#quick .combo .menu { position: static; margin-top: 4px; max-height: 240px; box-shadow: none; }
+.q-foot { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11.5px; }
+.q-foot .keys b { font-weight: 600; color: var(--fg); }
+#q-status.ok { color: var(--good); }
+#q-status.err { color: var(--bad); }

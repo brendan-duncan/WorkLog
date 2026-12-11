@@ -1,0 +1,58 @@
+{
+  "name": "worklog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal work log: notes tied to git branches, PR + Jira tracking, 'what did I forget' dashboard.",
+  "bin": {
+    "wl": "bin/wl.js",
+    "wl-mcp": "bin/wl-mcp.js"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "app": "electron .",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "icons": "node scripts/make-icons.js",
+    "mcp": "node --disable-warning=ExperimentalWarning bin/wl-mcp.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "main": "electron/main.js",
+  "build": {
+    "appId": "com.worklog.app",
+    "productName": "WorkLog",
+    "files": [
+      "electron/**",
+      "lib/**",
+      "public/**",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brendan-duncan/WorkLog.git"
+  }
+}

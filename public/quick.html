@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" class="quick">
+<head>
+  <meta charset="utf-8">
+  <title>Quick note</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/quick.css">
+</head>
+<body>
+  <div id="quick">
+    <textarea id="q-body" rows="3" placeholder="Quick note…" spellcheck="true"></textarea>
+    <div class="q-bar">
+      <div id="q-kind" class="seg">
+        <button data-kind="note" class="on" title="⌘/Ctrl+1">Note</button>
+        <button data-kind="conversation" title="⌘/Ctrl+2">Conversation</button>
+        <button data-kind="decision" title="⌘/Ctrl+3">Decision</button>
+        <button data-kind="todo" title="⌘/Ctrl+4">Todo</button>
+      </div>
+      <div id="q-branch"></div>
+    </div>
+    <div class="q-foot">
+      <span id="q-status" class="muted"></span>
+      <span class="muted keys"><b>↵</b> save · <b>⇧↵</b> new line · <b>⌘/Ctrl+B</b> branch · <b>esc</b> close</span>
+    </div>
+  </div>
+  <script src="/quick.js" type="module"></script>
+</body>
+</html>
