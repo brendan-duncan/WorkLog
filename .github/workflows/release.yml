@@ -1,0 +1,144 @@
+name: Build and release
+
+# Push a tag like v0.2.0 (matching package.json's version) to build installers and publish a release.
+# Installed copies of WorkLog pick the release up through electron-updater.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch: # build without releasing, from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  # One job creates the release, as a draft, so the parallel builds don't race and a half-uploaded
+  # release is never visible (or offered to the updater).
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft release for this tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME already exists, reusing it"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --title "$GITHUB_REF_NAME" --notes "Build in progress."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win
+          - os: macos-latest
+            target: mac
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # electron-builder names artifacts and latest*.yml after package.json's version, so a stale
+      # version would publish an update the updater can't match to the tag.
+      - name: Verify package.json version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          TAG_VERSION=${GITHUB_REF_NAME#v}
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME expects package.json version $TAG_VERSION, but it is $PKG_VERSION. Run 'npm version $TAG_VERSION', commit, and move the tag."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      # --publish never: electron-builder's uploader times out on slow uploads; gh uploads below instead.
+      # It still writes latest*.yml, which is what electron-updater reads.
+      - name: Build (Windows)
+        if: matrix.target == 'win'
+        run: npm run dist:win -- --publish never
+
+      # macOS updates only install on a signed app. With the signing secrets set (same names as ugit),
+      # the build is signed and notarized; without them it is unsigned and must be updated by hand.
+      - name: Build (macOS)
+        if: matrix.target == 'mac'
+        shell: bash
+        run: |
+          if [ -n "$CSC_LINK" ]; then
+            npm run dist:mac -- --publish never
+          else
+            echo "::warning::No MAC_CERTS secret: building an unsigned macOS app. Auto-update won't work on macOS."
+            CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:mac -- --publish never -c.mac.notarize=false -c.mac.identity=null
+          fi
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTS }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Upload artifacts to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        working-directory: release
+        run: |
+          shopt -s nullglob
+          files=()
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in builder-debug.yml|builder-effective-config.yaml|*.__uninstaller*) continue ;; esac
+            files+=("$f")
+          done
+          if [ ${#files[@]} -eq 0 ]; then echo "::error::no artifacts in release/"; exit 1; fi
+          printf 'uploading %s\n' "${files[@]}"
+          for attempt in 1 2 3; do
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber && exit 0
+            echo "upload attempt $attempt failed, retrying"; sleep $((attempt * 30))
+          done
+          echo "::error::gh release upload failed after 3 attempts"; exit 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Manual runs: keep the installers as workflow artifacts instead.
+      - name: Keep installers (manual run)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkLog-${{ matrix.target }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+
+  publish-release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Write release notes and publish
+        run: |
+          V=$GITHUB_REF_NAME; N=${V#v}; U=https://github.com/$GITHUB_REPOSITORY/releases/download/$V
+          cat > notes.md <<EOF
+          ## Downloads
+
+          - **macOS (Apple silicon)**: [WorkLog-$N-arm64.dmg]($U/WorkLog-$N-arm64.dmg)
+          - **Windows**: [WorkLog-Setup-$N.exe]($U/WorkLog-Setup-$N.exe)
+
+          Installed copies update themselves: WorkLog downloads the new version in the background
+          and offers **Restart to update** in the tray menu and the window header.
+          EOF
+          gh release edit "$V" --repo "$GITHUB_REPOSITORY" --notes-file notes.md --draft=false --latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

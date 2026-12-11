@@ -1,0 +1,50 @@
+appId: com.worklog.app
+productName: WorkLog
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - electron/**
+  - lib/**
+  - public/**
+  - package.json
+
+# electron-builder writes this on its own when publish is set, but ship it explicitly (as ugit does)
+# so the updater always knows where releases live, whatever --publish mode the build used.
+extraResources:
+  - from: app-update.yml
+    to: app-update.yml
+
+asar: true
+
+mac:
+  target:
+    - dmg
+    - zip        # electron-updater installs macOS updates from the zip
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.plist
+  entitlementsInherit: build/entitlements.plist
+  notarize: true
+  electronLanguages:
+    - en
+
+win:
+  target:
+    - nsis
+  artifactName: ${productName}-Setup-${version}.${ext}
+
+nsis:
+  oneClick: true
+  perMachine: false          # per-user install, so updates never need admin rights
+  deleteAppDataOnUninstall: false
+
+publish:
+  provider: github
+  owner: brendan-duncan
+  repo: WorkLog
+  releaseType: release

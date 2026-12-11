@@ -10,8 +10,9 @@ async function post(path, body) {
 const getJSON = p => fetch(p).then(r => r.json());
 
 const dlg = $('#setup');
-const STEPS = ['welcome', 'github', 'jira', 'repos', 'sync', 'done'];
-let info, step = 0, repos = [];
+const STEPS = ['welcome', 'data', 'github', 'jira', 'repos', 'done'];
+let info, step = 0, repos = [], dataMode = null, onlyData = false;
+const nextAfterData = () => { step = onlyData ? STEPS.indexOf('done') : step + 1; };
 
 const skipped = k => localStorage.getItem('wl.skip.' + k) === '1';
 const setSkipped = (k, v) => v ? localStorage.setItem('wl.skip.' + k, '1') : localStorage.removeItem('wl.skip.' + k);
@@ -31,14 +32,15 @@ async function render() {
   if (name === 'welcome') {
     frame('Welcome to WorkLog', `
       <p>WorkLog keeps your notes, branches, PRs and Jira tickets in one place and tells you what you've forgotten about.</p>
-      <p>To track PRs and tickets it needs two credentials. These are stored only on this machine, in
-        <code>${esc(info.configPath)}</code>, and only you can read the file.</p>
+      <p>Setup takes a few minutes:</p>
       <ol>
+        <li><b>Data</b>: keep everything on this computer, or sync it between your computers through a shared folder like Google Drive</li>
         <li><b>GitHub</b> personal access token: for your PRs and review requests</li>
         <li><b>Jira</b> API token: for your assigned tickets</li>
         <li><b>Repos</b>: which git checkouts to track branches from</li>
       </ol>
-      <p class="muted">You can skip any step and come back later with the ⚙ Setup button.</p>`,
+      <p class="muted">Tokens are stored only on this computer, in <code>${esc(info.configPath)}</code>, and only you can read the file.
+        You can skip any step and come back later with the ⚙ Setup button.</p>`,
       `<button class="left" data-a="close">Not now</button><button class="primary" data-a="next">Get started</button>`);
   }
 
@@ -97,32 +99,14 @@ async function render() {
     paintRepos();
   }
 
-  if (name === 'sync') {
-    const sug = info.sync.suggestions;
-    frame('Sync between your computers', `
-      <p>To see the same notes and branches on every computer you work on, pick a folder that your cloud drive syncs
-        (Google Drive, OneDrive, Dropbox, iCloud Drive…). Use the same folder on each computer.</p>
-      <p class="muted">Each computer writes only its own subfolder, so they never overwrite each other. What's shared: your notes,
-        and each computer's local branches with their change summaries. Tokens and settings stay on each computer.
-        Use a drive your company allows for work data.</p>
-      <label for="sync-dir">Sync folder</label>
-      <div class="row-inline"><input id="sync-dir" type="text" placeholder="leave empty to keep this computer separate" spellcheck="false" value="${esc(info.sync.dir)}">
-        <button data-a="test">Check</button></div>
-      ${sug.length ? `<div class="muted" style="margin-top:6px">Found on this computer: ${sug.map((x, i) => `<a href="#" data-sug="${i}">${esc(x.label)}</a>`).join(' · ')}</div>` : ''}
-      <div id="sync-status" class="status"></div>
-      <label for="machine-name" style="margin-top:14px">This computer's name</label>
-      <input id="machine-name" type="text" value="${esc(info.machine.name)}" placeholder="e.g. Work laptop">
-      <div class="muted">Shown on notes and branches from this computer.</div>`,
-      `<button class="left" data-a="back">Back</button><button data-a="skip">Skip</button><button class="primary" data-a="save">Save & continue</button>`);
-    dlg.querySelectorAll('[data-sug]').forEach(a => a.onclick = e => { e.preventDefault(); $('#sync-dir').value = sug[+a.dataset.sug].path; act('test'); });
-  }
+  if (name === 'data') renderData();
 
   if (name === 'done') {
     const lines = [
       ghReady() ? `✓ GitHub connected${info.github.login ? ` as ${esc(info.github.login)}` : ''}` : '— GitHub skipped (PR tracking is off)',
       jiraReady() ? `✓ Jira connected as ${esc(info.jira.email)}` : '— Jira skipped (ticket tracking is off)',
       `✓ Tracking ${repos.length} repo${repos.length === 1 ? '' : 's'}: ${repos.map(r => esc(r.name)).join(', ')}`,
-      info.sync.dir ? `✓ Syncing as <b>${esc(info.machine.name)}</b> through ${esc(info.sync.dir)}` : '— Not syncing with other computers',
+      info.sync.dir ? `✓ Syncing as <b>${esc(info.machine.name)}</b> through ${esc(info.sync.dir)}` : `✓ Data kept on this computer only, in ${esc(info.dataDir)}`,
     ];
     frame('You\'re all set', `<p>${lines.join('<br>')}</p>
       <p class="muted">A sync has started in the background. It may take a minute the first time.</p>
@@ -161,7 +145,7 @@ function paintRepos() {
 
 async function act(a) {
   const name = STEPS[step];
-  if (a === 'close') { setSkipped('wizard', true); dlg.close(); return; }
+  if (a === 'close') { setSkipped(name === 'data' ? 'data' : 'wizard', true); dlg.close(); return; }
   if (a === 'back') { step = Math.max(0, step - 1); return render(); }
   if (a === 'next') { step++; return render(); }
   if (a === 'add-repo') { repos.push({ name: '', path: '' }); paintRepos(); return; }
@@ -216,7 +200,7 @@ async function act(a) {
     } catch (e) { status(st, 'err', e.message); }
   }
 
-  if (name === 'sync' && (a === 'test' || a === 'save')) return actSync(a);
+  if (name === 'data' && (a === 'test' || a === 'save' || a === 'browse')) return actData(a);
 
   if (name === 'repos' && a === 'save') {
     const clean = repos.filter(r => r.path.trim());
@@ -233,19 +217,95 @@ async function act(a) {
   }
 }
 
-async function actSync(a) {
-  const dir = $('#sync-dir').value.trim(), st = $('#sync-status');
-  if (dir) {
-    status(st, 'info', 'Checking…');
-    const c = await post('/api/setup/check-sync', { dir });
-    if (!c.ok) return status(st, 'err', c.error), false;
-    status(st, 'ok', c.machines ? `✓ Writable. ${c.machines} computer${c.machines === 1 ? '' : 's'} already syncing here.` : '✓ Writable. This will be the first computer here.');
-  } else status(st, 'info', '');
-  if (a !== 'save') return true;
+// ---------- data: this computer only, or a shared folder ----------
+const isWin = () => info.platform === 'win32';
+const sep = () => isWin() ? '\\' : '/';
+
+function driveHelp() {
+  const mac = !isWin();
+  return `<details class="help"><summary>How do I set up a shared folder?</summary>
+    <p>Any folder that a sync app keeps the same on all your computers works. With <b>Google Drive</b>:</p>
+    <ol>
+      <li>Install <a href="https://www.google.com/drive/download/" target="_blank">Google Drive for desktop ↗</a> on each computer
+        and sign in with the same account.</li>
+      <li>${mac
+        ? 'Google Drive appears in Finder under <b>Locations</b>. Your files are in <code>~/Library/CloudStorage/GoogleDrive-<i>you@company.com</i>/My Drive</code>.'
+        : 'Google Drive appears in File Explorer as a drive, usually <code>G:</code>. Your files are in <code>G:\\My Drive</code>.'}</li>
+      <li>Click the Google Drive suggestion above (or Browse) and use <code>My Drive${sep()}WorkLog</code>.
+        WorkLog creates the folder if it doesn't exist.</li>
+      <li>On your other computers, install WorkLog and choose the <b>same</b> folder here. Their path may look different
+        (for example <code>G:\\My Drive\\WorkLog</code> on Windows and <code>…/My Drive/WorkLog</code> on a Mac); that's fine.</li>
+    </ol>
+    <p class="muted">Optional: in Google Drive's settings, <b>Streaming</b> mode is fine; WorkLog's files are small.
+      If you work offline often, right-click the WorkLog folder and choose <b>Available offline</b>.</p>
+    <p class="muted">OneDrive, Dropbox and iCloud Drive work the same way. A network share works too, as long as every computer can reach it.
+      Use a drive your company allows for work data.</p>
+  </details>`;
+}
+
+function renderData() {
+  const sug = info.sync.suggestions;
+  if (!dataMode) dataMode = info.sync.dir ? 'shared' : sug.length && !info.sync.asked ? 'shared' : 'local';
+  const shared = dataMode === 'shared';
+  frame('Where should WorkLog keep your data?', `
+    <div class="choices">
+      <label class="choice ${!shared ? 'on' : ''}"><input type="radio" name="dm" value="local" ${!shared ? 'checked' : ''}>
+        <b>Only this computer</b><span>Everything stays in <code>${esc(info.dataDir)}</code>.</span></label>
+      <label class="choice ${shared ? 'on' : ''}"><input type="radio" name="dm" value="shared" ${shared ? 'checked' : ''}>
+        <b>Sync between my computers</b><span>Through a folder that Google Drive, OneDrive, Dropbox or iCloud keeps in sync.</span></label>
+    </div>
+    ${shared ? `
+      <label for="sync-dir">Shared folder</label>
+      <div class="row-inline"><input id="sync-dir" type="text" spellcheck="false" value="${esc(info.sync.dir)}"
+          placeholder="${isWin() ? 'G:\\My Drive\\WorkLog' : '~/Library/CloudStorage/GoogleDrive-…/My Drive/WorkLog'}">
+        ${window.worklogApp?.pickFolder ? '<button data-a="browse">Browse…</button>' : ''}<button data-a="test">Check</button></div>
+      ${sug.length
+        ? `<div class="sugs">Found on this computer: ${sug.map((x, i) => `<a href="#" data-sug="${i}">${esc(x.label)}</a>`).join(' · ')}</div>`
+        : '<div class="sugs">No cloud drive found on this computer. See below for how to set one up.</div>'}
+      <div id="data-status" class="status"></div>
+      ${driveHelp()}
+      <p class="muted">Your database stays on each computer; the shared folder only holds a small copy of each computer's notes and
+        branch summaries, and each computer writes only its own subfolder. Tokens and settings are never shared.</p>
+      <label for="machine-name">This computer's name</label>
+      <input id="machine-name" type="text" value="${esc(info.machine.name)}" placeholder="e.g. Work laptop">
+      <div class="muted">Shown on notes and branches from this computer.</div>`
+    : `<p class="muted">You can turn on syncing later from ⚙ Setup. Notes you write before then will be synced too.</p>`}`,
+    `${onlyData ? '<button class="left" data-a="close">Not now</button>' : '<button class="left" data-a="back">Back</button>'}<button class="primary" data-a="save">${shared ? 'Use this folder' : 'Continue'}</button>`);
+  dlg.querySelectorAll('input[name=dm]').forEach(r => r.onchange = () => { dataMode = r.value; renderData(); });
+  dlg.querySelectorAll('[data-sug]').forEach(a => a.onclick = e => { e.preventDefault(); $('#sync-dir').value = sug[+a.dataset.sug].path; actData('test'); });
+  if (shared && info.sync.dir) actData('test');
+}
+
+async function actData(a) {
+  if (dataMode === 'local') {
+    if (a !== 'save') return;
+    await post('/api/setup/save', { sync: { dir: '' } });
+    info = await getJSON('/api/setup');
+    nextAfterData(); return render();
+  }
+  const input = $('#sync-dir'), st = $('#data-status');
+  if (a === 'browse') {
+    const cur = input.value.trim(), sug = info.sync.suggestions[0]?.path;
+    const picked = await window.worklogApp.pickFolder({ title: 'Choose the shared WorkLog folder', defaultPath: cur || (sug && sug.replace(/[\\/]WorkLog$/, '')) });
+    if (!picked) return;
+    // Picking the drive itself ("My Drive") rather than a folder in it: put WorkLog's files in a subfolder.
+    input.value = /(My Drive|Google Drive|OneDrive[^\\/]*|Dropbox|com~apple~CloudDocs)$/.test(picked) ? picked + sep() + 'WorkLog' : picked;
+    a = 'test';
+  }
+  const dir = input.value.trim();
+  if (!dir) return status(st, 'err', 'Choose a folder, or pick "Only this computer".');
+  status(st, 'info', 'Checking…');
+  const c = await post('/api/setup/check-sync', { dir });
+  if (!c.ok) return status(st, 'err', c.error);
+  const names = c.machines.map(m => m.name);
+  status(st, 'ok', names.length
+    ? `✓ Found ${names.length} other computer${names.length === 1 ? '' : 's'} syncing here: ${names.join(', ')}.`
+    : '✓ Ready. This is the first computer using this folder; choose the same folder on your other computers.');
+  if (a !== 'save') return;
   try {
     await post('/api/setup/save', { sync: { dir }, machineName: $('#machine-name').value.trim() });
     info = await getJSON('/api/setup');
-    step++; render();
+    nextAfterData(); render();
   } catch (e) { status(st, 'err', e.message); }
 }
 
@@ -253,7 +313,7 @@ dlg.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if 
 dlg.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); act('save'); }
 });
-dlg.addEventListener('cancel', () => setSkipped('wizard', true)); // Esc counts as "not now"
+dlg.addEventListener('cancel', () => setSkipped(STEPS[step] === 'data' ? 'data' : 'wizard', true)); // Esc counts as "not now"
 
 export async function openSetup({ auto = false } = {}) {
   info = await getJSON('/api/setup');
@@ -261,8 +321,11 @@ export async function openSetup({ auto = false } = {}) {
   if (auto) {
     // Jump straight to the first missing credential (after the welcome screen on true first run).
     const firstRun = !info.sources.githubToken && !info.sources.jiraToken;
-    step = firstRun ? 0 : !ghReady() && !skipped('github') ? 1 : 2;
-  } else step = 0;
+    const at = n => STEPS.indexOf(n);
+    onlyData = !firstRun && !info.sync.asked && ghReady() && (jiraReady() || skipped('jira'));
+    step = firstRun ? 0 : !info.sync.asked ? at('data') : !ghReady() && !skipped('github') ? at('github') : at('jira');
+  } else { step = 0; onlyData = false; }
+  dataMode = null;
   render();
   if (!dlg.open) dlg.showModal();
 }
@@ -275,5 +338,7 @@ $('#setup-btn').addEventListener('click', () => { setSkipped('wizard', false); o
   info = await getJSON('/api/setup');
   const needGh = !ghReady() && !skipped('github');
   const needJira = !jiraReady() && !skipped('jira');
-  if ((needGh || needJira) && !skipped('wizard')) openSetup({ auto: true });
+  const needData = !info.sync.asked && !skipped('data'); // existing installs get asked once
+  // The data question is asked once even if the wizard was dismissed before it existed.
+  if (((needGh || needJira) && !skipped('wizard')) || needData) openSetup({ auto: true });
 })();

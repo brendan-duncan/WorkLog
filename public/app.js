@@ -505,7 +505,7 @@ document.addEventListener('keydown', e => {
 async function refreshState() {
   STATE = await api('/api/state');
   ctx.repos = STATE.repos;
-  $('#sync-status').title = [`This computer: ${STATE.machine?.name}`, STATE.sync?.dir ? `Sync folder: ${STATE.sync.dir}${STATE.sync.last ? ' (synced ' + ago(STATE.sync.last) + ')' : ''}` : 'No sync folder (⚙ Setup → Sync)', STATE.sync?.error ? 'Sync error: ' + STATE.sync.error : ''].filter(Boolean).join('\n');
+  $('#sync-status').title = [`This computer: ${STATE.machine?.name}`, STATE.sync?.dir ? `Sync folder: ${STATE.sync.dir}${STATE.sync.last ? ' (synced ' + ago(STATE.sync.last) + ')' : ''}` : 'Not syncing with other computers (⚙ Setup)', STATE.sync?.error ? 'Sync error: ' + STATE.sync.error : ''].filter(Boolean).join('\n');
   $('#sync-status').classList.toggle('err', !!STATE.sync?.error);
   $('#sync-status').textContent = STATE.syncing ? 'syncing…' : STATE.lastSync ? `synced ${ago(STATE.lastSync)}` : 'not synced yet';
 }
@@ -519,3 +519,15 @@ await refreshState();
 await loadBranches();
 await route();
 setInterval(async () => { await refreshState(); if (!document.hidden && (location.hash || '#attention') === '#attention' && !document.activeElement.matches('input,textarea')) route(); }, 120000);
+
+// Desktop app: offer "Restart to update" once a new version has downloaded in the background.
+if (window.worklogApp?.updateState) {
+  const btn = $('#update-btn');
+  const show = u => {
+    btn.hidden = u?.state !== 'ready';
+    if (!btn.hidden) btn.title = `WorkLog ${u.version} has been downloaded. Restart to install it.`;
+  };
+  btn.onclick = () => window.worklogApp.installUpdate();
+  window.worklogApp.updateState().then(show);
+  window.worklogApp.onUpdate(show);
+}

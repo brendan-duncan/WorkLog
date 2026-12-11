@@ -147,3 +147,14 @@ mark { background: #fff1a8; color: inherit; border-radius: 2px; }
 h1.machine-head { font-size: 15px; margin: 22px 0 4px; }
 .detail-head a.on { font-weight: 600; text-decoration: none; color: var(--fg); }
 #sync-status.err { color: var(--bad); }
+
+#setup .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 14px; }
+#setup .choice { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+#setup .choice.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+#setup .choice input { margin: 0 6px 0 0; }
+#setup .choice span { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+#setup .choice code { font-size: 11px; word-break: break-all; }
+#setup .sugs { margin-top: 6px; font-size: 13px; color: var(--muted); }
+#setup details.help { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+#setup details.help summary { cursor: pointer; font-weight: 600; }
+#setup details.help code { word-break: break-all; }

@@ -21,32 +21,6 @@
     "node": ">=22.13"
   },
   "main": "electron/main.js",
-  "build": {
-    "appId": "com.worklog.app",
-    "productName": "WorkLog",
-    "files": [
-      "electron/**",
-      "lib/**",
-      "public/**",
-      "package.json"
-    ],
-    "mac": {
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "category": "public.app-category.productivity"
-    },
-    "win": {
-      "target": [
-        "nsis"
-      ]
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false
-    }
-  },
   "devDependencies": {
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
@@ -54,5 +28,8 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/brendan-duncan/WorkLog.git"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -52,15 +52,41 @@ Running `WorkLog --quick` also opens the quick-note box, so you can bind it in R
 
 If `npm start` is already running on the same port, the desktop app uses that server instead of starting its own.
 
-### Building an installer
+### Install and updates
+
+Download the installer from [Releases](https://github.com/brendan-duncan/WorkLog/releases): the `.dmg` for macOS
+(Apple silicon) or `WorkLog-Setup-x.y.z.exe` for Windows (installs for your user only, no admin needed).
+
+The app checks for a new release at startup and every 6 hours, downloads it in the background, and then shows
+**Restart to update** in the tray menu and the window header. If you don't restart, it installs the next time WorkLog quits.
+The tray menu also has **Check for updates…**. Your data in `~/.worklog` isn't touched by installs or updates.
+
+### Making a release
+
+Releases are built by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) when you push a version tag:
 
 ```sh
-npm run dist:mac     # dist/WorkLog-x.y.z.dmg (build on a Mac)
-npm run dist:win     # dist/WorkLog Setup x.y.z.exe (build on Windows)
+npm version 0.2.0 -m "WorkLog %s"   # bumps package.json, commits, tags v0.2.0
+git push && git push --tags
 ```
 
-Builds aren't code-signed. On macOS, right-click → Open the first time; on Windows, SmartScreen asks once.
-To unblock a downloaded Mac build, run `xattr -dr com.apple.quarantine /Applications/WorkLog.app`.
+The workflow creates a draft release, builds the macOS and Windows installers in parallel, uploads them with the
+`latest*.yml` files the updater reads, and then publishes the release. The tag must match package.json's version.
+Run the workflow by hand from the Actions tab to build installers without releasing (they're kept as workflow artifacts).
+
+**macOS signing.** macOS only installs updates into a signed app. Add the same repository secrets as ugit
+(`MAC_CERTS`, `MAC_CERTS_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) under
+Settings → Secrets and variables → Actions, and the workflow signs and notarizes the Mac build. Without them it still
+builds, unsigned: right-click → Open the first time, and install updates by hand.
+Windows builds are unsigned; SmartScreen asks once, and updates work regardless.
+
+Local builds go to `release/`:
+
+```sh
+npm run dist:mac     # on a Mac (signs if a Developer ID certificate is in your keychain)
+npm run dist:win     # on Windows
+```
+
 `npm run icons` regenerates the tray and app icons.
 
 ## Branch review and history
@@ -77,7 +103,9 @@ Deleting a branch doesn't delete its notes or its summary: "where did I work on 
 WorkLog can share your notes and branches between computers through a folder your cloud drive already syncs
 (Google Drive, OneDrive, Dropbox, iCloud Drive, a network share). There's no server or account to set up.
 
-1. On each computer: **⚙ Setup → Sync**, pick the same folder (the wizard lists the cloud folders it finds), and name the computer.
+1. On each computer, the setup wizard asks **Where should WorkLog keep your data?** Choose **Sync between my computers**,
+   pick the same folder on each (the wizard lists the cloud drives it finds, has a Browse button, and tells you which
+   computers are already using a folder), and name the computer. Change it any time with **⚙ Setup**.
 2. That's it. Each computer syncs every minute, and right after you write or edit a note.
 
 What you get:
@@ -91,6 +119,12 @@ How it works: `<folder>/machines/<computer id>/` holds `machine.json`, `notes.js
 only its own folder and reads the others, so the cloud drive never has two computers editing one file.
 GitHub and Jira aren't synced through the folder: each computer fetches them with its own credentials, and tokens never leave the machine.
 The computer id is tied to the hardware, so copying `~/.worklog` to a new machine gives it a new identity instead of a clash.
+
+**With Google Drive:** install [Google Drive for desktop](https://www.google.com/drive/download/) on each computer and sign
+in with the same account. Use `My Drive/WorkLog`, which is
+`~/Library/CloudStorage/GoogleDrive-<you@company.com>/My Drive/WorkLog` on macOS and usually `G:\My Drive\WorkLog` on Windows.
+The paths differ between computers; what matters is that it's the same Drive folder. WorkLog's database stays on each
+computer (SQLite doesn't belong in a synced folder); the shared folder only holds the small JSON files below.
 
 Set it by hand with `"sync": { "dir": "~/Library/CloudStorage/GoogleDrive-…/My Drive/WorkLog" }` and `"machineName": "Work laptop"`.
 Use a drive your company allows for work notes.
@@ -124,6 +158,8 @@ Other MCP clients use the same command. Without Node installed, the desktop app'
 
 The first time you open the app, or whenever a credential is missing, a setup wizard walks you through:
 
+1. **Data**: keep everything on this computer, or sync between your computers through a shared folder such as Google Drive
+   (see [Several computers](#several-computers)). Existing installs are asked this once.
 1. **GitHub**: links to the token page with the `repo` scope pre-selected, then tests the token and saves it.
 2. **Jira**: links to Atlassian API tokens, then tests your email + token and saves them.
 3. **Repos**: the git checkouts whose branches to track (default `~/src/unity`), each checked as you go.

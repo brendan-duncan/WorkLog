@@ -3,6 +3,7 @@
 import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, shell, nativeImage, dialog } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import updaterPkg from 'electron-updater';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(HERE, 'assets');
@@ -19,6 +20,8 @@ else main();
 function main() {
   let baseUrl, mainWin = null, quickWin = null, tray = null, quitting = false;
   let hotkey = null, restoreFocusOnHide = false;
+  // { state: 'idle'|'checking'|'downloading'|'ready'|'error', version, percent, error, manual }
+  let update = { state: 'idle' };
 
   // ---------- server ----------
   async function startBackend() {
@@ -46,7 +49,7 @@ function main() {
       mainWin = new BrowserWindow({
         width: 1200, height: 860, minWidth: 700, minHeight: 400, show: false, title: 'WorkLog',
         backgroundColor: '#161618', autoHideMenuBar: true,
-        webPreferences: { sandbox: true, contextIsolation: true },
+        webPreferences: { preload: path.join(HERE, 'main-preload.cjs'), sandbox: true, contextIsolation: true },
       });
       openExternally(mainWin.webContents);
       mainWin.loadURL(baseUrl);
@@ -118,6 +121,70 @@ function main() {
     if (quickWin?.isVisible() && quickWin.isFocused()) hideQuick(); else showQuick();
   }
 
+  ipcMain.handle('app:pick-folder', async (e, opts) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showOpenDialog(win, {
+      title: String(opts?.title || 'Choose a folder'),
+      defaultPath: typeof opts?.defaultPath === 'string' ? opts.defaultPath : undefined,
+      buttonLabel: 'Choose',
+      properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
+    });
+    return r.canceled ? null : r.filePaths[0] || null;
+  });
+
+  // ---------- updates (GitHub releases, built by .github/workflows/release.yml) ----------
+  // Downloads quietly in the background; installs when you choose "Restart to update" or next time WorkLog quits.
+  const { autoUpdater } = updaterPkg;
+  const setUpdate = patch => {
+    update = { ...update, ...patch };
+    mainWin?.webContents.send('app:update', update);
+    buildTrayMenu();
+  };
+  function initUpdates() {
+    if (!app.isPackaged) return;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('checking-for-update', () => setUpdate({ state: 'checking', error: null }));
+    autoUpdater.on('update-available', i => setUpdate({ state: 'downloading', version: i.version, percent: 0 }));
+    autoUpdater.on('download-progress', p => setUpdate({ state: 'downloading', percent: Math.round(p.percent) }));
+    autoUpdater.on('update-downloaded', i => {
+      const manual = update.manual;
+      setUpdate({ state: 'ready', version: i.version, manual: false });
+      if (manual) promptRestart();
+    });
+    autoUpdater.on('update-not-available', () => {
+      if (update.manual) dialog.showMessageBox({ type: 'info', message: 'WorkLog is up to date', detail: `You have version ${app.getVersion()}.` });
+      setUpdate({ state: 'idle', manual: false });
+    });
+    autoUpdater.on('error', e => {
+      if (update.manual) dialog.showMessageBox({ type: 'warning', message: "Couldn't check for updates", detail: String(e?.message || e) });
+      setUpdate({ state: 'error', error: String(e?.message || e), manual: false });
+    });
+    const check = () => autoUpdater.checkForUpdates().catch(() => {});
+    setTimeout(check, 10e3);
+    setInterval(() => { if (update.state !== 'ready' && update.state !== 'downloading') check(); }, 6 * 3600e3);
+  }
+  function checkForUpdatesNow() {
+    if (!app.isPackaged) { dialog.showMessageBox({ type: 'info', message: 'Updates only work in the installed app.', detail: 'You are running WorkLog from source.' }); return; }
+    if (update.state === 'ready') return promptRestart();
+    update.manual = true;
+    autoUpdater.checkForUpdates().catch(() => {});
+  }
+  async function promptRestart() {
+    const { response } = await dialog.showMessageBox({
+      type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
+      message: `WorkLog ${update.version} is ready`, detail: 'Restart to finish updating. Otherwise it installs the next time WorkLog quits.',
+    });
+    if (response === 0) installUpdate();
+  }
+  function installUpdate() {
+    if (update.state !== 'ready') return;
+    quitting = true;
+    autoUpdater.quitAndInstall(true, true); // silent installer on Windows, relaunch afterwards
+  }
+  ipcMain.handle('app:update-state', () => ({ ...update, current: app.getVersion() }));
+  ipcMain.on('app:update-install', () => installUpdate());
+
   ipcMain.on('quick:hide', () => hideQuick());
   ipcMain.on('quick:resize', (e, height) => {
     if (!quickWin) return;
@@ -161,7 +228,11 @@ function main() {
     if (!tray) return;
     const login = app.getLoginItemSettings();
     tray.setToolTip(`WorkLog — quick note: ${prettyAccel(hotkey)}`);
+    const upd = update.state === 'ready' ? { label: `Restart to update to ${update.version}`, click: installUpdate }
+      : update.state === 'downloading' ? { label: `Downloading update ${update.version || ''}… ${update.percent || 0}%`, enabled: false }
+      : { label: update.state === 'checking' ? 'Checking for updates…' : 'Check for updates…', enabled: update.state !== 'checking', click: checkForUpdatesNow };
     tray.setContextMenu(Menu.buildFromTemplate([
+      ...(update.state === 'ready' ? [upd, { type: 'separator' }] : []),
       { label: 'Quick note…', accelerator: hotkey || undefined, registerAccelerator: false, click: showQuick },
       { label: 'Open WorkLog', click: showMain },
       { label: 'Sync now', click: () => fetch(baseUrl + '/api/sync', { method: 'POST' }).catch(() => {}) },
@@ -171,6 +242,8 @@ function main() {
         click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); buildTrayMenu(); },
       },
       { type: 'separator' },
+      ...(update.state === 'ready' ? [] : [upd]),
+      { label: `WorkLog ${app.getVersion()}`, enabled: false },
       { label: 'Quit WorkLog', role: 'quit' },
     ]));
   }
@@ -191,6 +264,7 @@ function main() {
     if (!isMac) tray.on('click', showMain); // Windows: left-click opens, right-click shows the menu
     createQuick();
     registerHotkey(cfg.hotkey);
+    initUpdates();
 
     const hidden = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAtLogin;
     if (wantsQuick(process.argv)) { if (isMac) app.dock.hide(); showQuick(); }
